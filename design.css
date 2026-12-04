@@ -1,0 +1,315 @@
+@import url('https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap');
+
+/* ---------- Design tokens ---------- */
+:root {
+    --ink: #14263b;
+    --muted: #5d6b78;
+    --faint: #8a97a3;
+    --paper: #f3f5f4;
+    --surface: #ffffff;
+    --line: #d9e0de;
+    --accent: #0b6e6e;
+    --accent-dark: #08514f;
+    --accent-soft: #e3f1f0;
+    --safe: #1a7f4b;
+    --safe-bg: #e6f4ec;
+    --danger: #b42318;
+    --danger-bg: #fdecea;
+    --warn: #a15c07;
+    --warn-bg: #fdf3e1;
+    --radius: 10px;
+    --font-body: 'Instrument Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace;
+}
+
+/* ---------- App shell ---------- */
+.stApp,
+[data-testid="stAppViewContainer"] {
+    background-color: var(--paper) !important;
+    background-image: radial-gradient(rgba(20, 38, 59, 0.07) 1px, transparent 1px);
+    background-size: 22px 22px;
+    font-family: var(--font-body);
+    color: var(--ink);
+}
+
+html, body, .stMarkdown, p, label, li, summary, button, input, textarea {
+    font-family: var(--font-body);
+}
+
+/* Keep Streamlit's icon font intact (expander arrows, etc.) */
+[data-testid="stIconMaterial"],
+[class*="material-symbols"],
+.material-icons {
+    font-family: "Material Symbols Rounded", "Material Icons" !important;
+    font-weight: normal !important;
+    letter-spacing: normal !important;
+}
+
+/* Remove Streamlit chrome */
+header[data-testid="stHeader"],
+[data-testid="stDecoration"],
+[data-testid="stToolbar"],
+[data-testid="stHeaderActionElements"],
+.stDeployButton,
+#MainMenu,
+footer {
+    display: none !important;
+    height: 0 !important;
+    min-height: 0 !important;
+}
+
+/* Centered, readable column */
+.stAppViewBlockContainer,
+[data-testid="stAppViewBlockContainer"] {
+    max-width: 760px !important;
+    padding-top: 3rem !important;
+    padding-bottom: 3rem !important;
+}
+
+/* ---------- Typography ---------- */
+.main-title {
+    color: var(--ink);
+    font-size: 40px;
+    font-weight: 700;
+    letter-spacing: -0.03em;
+    line-height: 1.1;
+    text-align: left;
+    margin: 0 0 10px 0;
+}
+
+.subtitle {
+    color: var(--muted);
+    font-size: 17px;
+    line-height: 1.55;
+    max-width: 56ch;
+    text-align: left;
+    margin: 0 0 32px 0;
+}
+
+h1, h2, h3, h4 {
+    color: var(--ink) !important;
+    font-family: var(--font-body) !important;
+    letter-spacing: -0.02em;
+}
+
+h2 { font-size: 24px !important; font-weight: 650 !important; }
+h3 { font-size: 19px !important; font-weight: 600 !important; }
+
+p, li { line-height: 1.6; }
+
+a { color: var(--accent); text-underline-offset: 3px; }
+a:hover { color: var(--accent-dark); }
+
+hr { border-color: var(--line) !important; }
+
+/* ---------- URL / text input ---------- */
+.stTextInput label p,
+.stTextArea label p {
+    font-weight: 600;
+    font-size: 14px;
+    color: var(--ink);
+}
+
+[data-baseweb="input"],
+[data-baseweb="base-input"],
+[data-baseweb="textarea"] {
+    background-color: var(--surface) !important;
+    border-radius: var(--radius) !important;
+}
+
+[data-baseweb="input"] {
+    border: 1.5px solid var(--line) !important;
+    transition: border-color .15s ease, box-shadow .15s ease;
+}
+
+[data-baseweb="input"]:focus-within {
+    border-color: var(--accent) !important;
+    box-shadow: 0 0 0 4px rgba(11, 110, 110, 0.15) !important;
+}
+
+.stTextInput input,
+.stTextArea textarea {
+    font-family: var(--font-mono) !important;
+    font-size: 15px !important;
+    color: var(--ink) !important;
+    padding: 14px 16px !important;
+    background: transparent !important;
+}
+
+.stTextInput input::placeholder,
+.stTextArea textarea::placeholder {
+    color: var(--faint) !important;
+}
+
+/* ---------- Buttons ---------- */
+.stButton > button,
+.stDownloadButton > button,
+[data-testid="stFormSubmitButton"] > button {
+    background-color: var(--accent);
+    color: #ffffff;
+    border: 1px solid var(--accent);
+    border-radius: var(--radius);
+    padding: 12px 22px;
+    font-family: var(--font-body);
+    font-size: 15px;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+    transition: background-color .15s ease, transform .1s ease;
+}
+
+.stButton > button:hover,
+.stDownloadButton > button:hover,
+[data-testid="stFormSubmitButton"] > button:hover {
+    background-color: var(--accent-dark);
+    border-color: var(--accent-dark);
+    color: #ffffff;
+}
+
+.stButton > button:active { transform: translateY(1px); }
+
+.stButton > button:focus-visible {
+    outline: 3px solid rgba(11, 110, 110, 0.35);
+    outline-offset: 2px;
+}
+
+/* Secondary buttons */
+.stButton > button[kind="secondary"] {
+    background-color: var(--surface);
+    color: var(--ink);
+    border: 1.5px solid var(--line);
+}
+.stButton > button[kind="secondary"]:hover {
+    border-color: var(--accent);
+    color: var(--accent-dark);
+    background-color: var(--accent-soft);
+}
+
+/* ---------- Result cards (use with st.markdown(..., unsafe_allow_html=True)) ---------- */
+.result-card {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-left-width: 6px;
+    border-radius: var(--radius);
+    padding: 22px 24px;
+    margin: 24px 0 16px 0;
+    box-shadow: 0 1px 2px rgba(20, 38, 59, 0.05);
+}
+
+.result-card .verdict {
+    font-size: 24px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    margin: 0 0 4px 0;
+}
+
+.result-card .detail {
+    color: var(--muted);
+    font-size: 15px;
+    margin: 0;
+}
+
+.result-card .scanned-url {
+    display: block;
+    margin-top: 14px;
+    padding: 10px 12px;
+    background: var(--paper);
+    border-radius: 8px;
+    font-family: var(--font-mono);
+    font-size: 13px;
+    color: var(--ink);
+    word-break: break-all;
+}
+
+.result-safe    { border-left-color: var(--safe); }
+.result-safe .verdict { color: var(--safe); }
+
+.result-danger  { border-left-color: var(--danger); }
+.result-danger .verdict { color: var(--danger); }
+
+.result-warn    { border-left-color: var(--warn); }
+.result-warn .verdict { color: var(--warn); }
+
+/* Small status pill */
+.pill {
+    display: inline-block;
+    padding: 3px 10px;
+    border-radius: 999px;
+    font-size: 13px;
+    font-weight: 600;
+}
+.pill-safe   { background: var(--safe-bg);   color: var(--safe); }
+.pill-danger { background: var(--danger-bg); color: var(--danger); }
+.pill-warn   { background: var(--warn-bg);   color: var(--warn); }
+
+/* ---------- Native Streamlit components ---------- */
+[data-testid="stMetric"] {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 16px 18px;
+}
+[data-testid="stMetricLabel"] p { color: var(--muted); font-size: 13px; }
+[data-testid="stMetricValue"] { color: var(--ink); font-weight: 700; letter-spacing: -0.02em; }
+
+[data-testid="stAlert"] {
+    border-radius: var(--radius);
+    border: 1px solid var(--line);
+}
+
+[data-testid="stExpander"] {
+    background: var(--surface);
+    border: 1px solid var(--line) !important;
+    border-radius: var(--radius);
+}
+[data-testid="stExpander"] summary { font-weight: 600; color: var(--ink); }
+
+.stProgress > div > div > div > div { background-color: var(--accent); }
+
+[data-baseweb="tab-list"] { gap: 6px; border-bottom: 1px solid var(--line); }
+[data-baseweb="tab"] { font-weight: 600; color: var(--muted); }
+[aria-selected="true"][data-baseweb="tab"] { color: var(--accent-dark); }
+[data-baseweb="tab-highlight"] { background-color: var(--accent) !important; }
+
+[data-testid="stDataFrame"] {
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    overflow: hidden;
+}
+
+code {
+    font-family: var(--font-mono) !important;
+    background: var(--accent-soft) !important;
+    color: var(--accent-dark) !important;
+    border-radius: 5px;
+    padding: 2px 6px;
+}
+
+/* ---------- Footer ---------- */
+.footer {
+    text-align: center;
+    color: var(--faint);
+    font-size: 13px;
+    margin-top: 48px;
+    padding-top: 20px;
+    border-top: 1px solid var(--line);
+}
+
+/* ---------- Small screens ---------- */
+@media (max-width: 640px) {
+    .main-title { font-size: 30px; }
+    .subtitle { font-size: 15px; }
+    .result-card { padding: 18px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    * { transition: none !important; }
+}
+
+/* ---------- Scan form card ---------- */
+[data-testid="stForm"] {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 24px;
+    box-shadow: 0 1px 2px rgba(20, 38, 59, 0.05);
+}
