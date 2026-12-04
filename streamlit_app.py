@@ -1,9 +1,11 @@
-
 # ==========================================
 # PHISHING WEBSITE DETECTION SYSTEM
 # STREAMLIT APPLICATION - 30 FEATURES
 # RANDOM FOREST AND SVM
 # ==========================================
+
+import html
+from pathlib import Path
 
 import streamlit as st
 import pandas as pd
@@ -27,69 +29,15 @@ st.set_page_config(
 
 
 # ==========================================
-# CUSTOM CSS
+# CUSTOM CSS (loaded from design.css)
 # ==========================================
 
-st.markdown("""
-<style>
+css_path = Path(__file__).parent / "design.css"
 
-.stApp {
-    background-color: #f7f9fc;
-}
-
-.block-container {
-    max-width: 900px;
-    padding-top: 2rem;
-    padding-bottom: 2rem;
-}
-
-.main-title {
-    color: #17365d;
-    font-size: 32px;
-    font-weight: 750;
-    text-align: center;
-    margin-bottom: 5px;
-}
-
-.subtitle {
-    color: #64748b;
-    text-align: center;
-    font-size: 15px;
-    margin-bottom: 25px;
-}
-
-h2, h3 {
-    color: #17365d;
-}
-
-.stButton > button {
-    background-color: #2457a6;
-    color: white;
-    border: none;
-    border-radius: 8px;
-    padding: 10px;
-    font-weight: 600;
-}
-
-.stButton > button:hover {
-    background-color: #173f7a;
-    color: white;
-}
-
-.stTextInput input {
-    border-radius: 8px;
-    border: 1px solid #cbd5e1;
-}
-
-.footer {
-    text-align: center;
-    color: #94a3b8;
-    font-size: 12px;
-    padding-top: 25px;
-}
-
-</style>
-""", unsafe_allow_html=True)
+st.markdown(
+    f"<style>{css_path.read_text(encoding='utf-8')}</style>",
+    unsafe_allow_html=True
+)
 
 
 # ==========================================
@@ -152,6 +100,116 @@ except Exception as error:
 
     st.error(f"Unable to load models: {error}")
     st.stop()
+
+
+# ==========================================
+# CONCLUSION BUILDER
+# ==========================================
+
+def build_conclusion(
+    rf_prediction,
+    svm_prediction,
+    risk_score,
+    risk_level,
+    unavailable_count
+):
+    """
+    Combine both model predictions, the risk score and the
+    feature reliability into one plain-language conclusion.
+    Returns: level, title, summary, reasons, advice
+    """
+
+    rf_phishing = rf_prediction == -1
+    svm_phishing = svm_prediction == -1
+    low_reliability = unavailable_count >= 10
+
+    # ---- Reasons shown to the user ----
+    reasons = [
+        "Random Forest classified the website as "
+        + ("potentially phishing." if rf_phishing else "likely legitimate."),
+
+        "SVM classified the website as "
+        + ("potentially phishing." if svm_phishing else "likely legitimate."),
+
+        f"The Random Forest phishing risk score is {risk_score:.1f}%, "
+        f"which is in the {risk_level.lower()} range."
+    ]
+
+    if low_reliability:
+        reasons.append(
+            f"{unavailable_count} of 30 features could not be extracted "
+            "(the website may be offline, unreachable or blocking "
+            "automated requests), so this result is less reliable."
+        )
+
+    # ---- Final verdict ----
+    if rf_phishing and svm_phishing:
+
+        level = "danger"
+        title = "Likely phishing website"
+        summary = (
+            "Both models flagged this website as having characteristics "
+            "commonly found in phishing websites."
+        )
+        advice = [
+            "Do not enter passwords, card numbers or personal information.",
+            "Do not download files or click links on the page.",
+            "If you received this link by email or message, "
+            "report it and delete the message."
+        ]
+
+    elif (
+        not rf_phishing
+        and not svm_phishing
+        and risk_score < 30
+        and not low_reliability
+    ):
+
+        level = "safe"
+        title = "Likely legitimate website"
+        summary = (
+            "Both models classified this website as legitimate and the "
+            "estimated phishing risk is low."
+        )
+        advice = [
+            "No strong phishing indicators were found, but this is "
+            "not a guarantee of safety.",
+            "Still check that the address is spelled correctly "
+            "before signing in.",
+            "Type the address yourself or use a bookmark for banking "
+            "and other sensitive sites."
+        ]
+
+    else:
+
+        level = "warn"
+        title = "Suspicious or inconclusive"
+
+        if rf_phishing != svm_phishing:
+            summary = (
+                "The two models disagree, so the system cannot give "
+                "a confident answer."
+            )
+        elif low_reliability:
+            summary = (
+                "The models lean legitimate, but too much website "
+                "information was unavailable to be confident."
+            )
+        else:
+            summary = (
+                "The models did not flag this website, but the phishing "
+                "risk score is not low enough to treat it as safe."
+            )
+
+        advice = [
+            "Treat this website with caution until you can verify it.",
+            "Check the domain spelling and look for unusual "
+            "characters or extra words.",
+            "Avoid entering sensitive information unless you are sure "
+            "the website is genuine."
+        ]
+
+    return level, title, summary, reasons, advice
 
 
 # ==========================================
@@ -252,13 +310,11 @@ if scan_button:
                 # STEP 3: PREPARE MODEL INPUT
                 # ==================================
 
-                # Follow exact training feature order.
                 input_data = pd.DataFrame(
                     [[features[name] for name in feature_names]],
                     columns=feature_names
                 )
 
-                # Use saved training-set replacement values.
                 fill_values = pd.Series(
                     rf_bundle["fill_values"]
                 )
@@ -267,7 +323,6 @@ if scan_button:
                     fill_values
                 )
 
-                # Ensure every feature is numeric.
                 input_data = input_data.astype(float)
 
                 # ==================================
@@ -284,26 +339,29 @@ if scan_button:
 
                 rf_model = rf_bundle["model"]
 
-                # Get Random Forest prediction probabilities.
                 probabilities = rf_model.predict_proba(input_data)[0]
 
-                # Identify the probability associated with phishing (-1).
                 classes = list(rf_model.classes_)
 
                 if -1 not in classes:
-                    raise ValueError("Phishing class (-1) not found in Random Forest model.")
+                    raise ValueError(
+                        "Phishing class (-1) not found in Random Forest model."
+                    )
 
                 phishing_index = classes.index(-1)
-                risk_score = float(probabilities[phishing_index] * 100)
 
-                # Assign a preliminary risk category.
+                risk_score = float(
+                    probabilities[phishing_index] * 100
+                )
+
                 if risk_score < 30:
                     risk_level = "LOW RISK"
+
                 elif risk_score < 70:
                     risk_level = "MEDIUM RISK"
+
                 else:
                     risk_level = "HIGH RISK"
-                
 
                 # ==================================
                 # STEP 5: SVM PREDICTION
@@ -329,6 +387,49 @@ if scan_button:
             # ======================================
             # DISPLAY SCAN RESULTS
             # ======================================
+
+            st.divider()
+
+            # ======================================
+            # FINAL CONCLUSION
+            # ======================================
+
+            (
+                conclusion_level,
+                conclusion_title,
+                conclusion_summary,
+                conclusion_reasons,
+                conclusion_advice
+            ) = build_conclusion(
+                rf_prediction,
+                svm_prediction,
+                risk_score,
+                risk_level,
+                unavailable_count
+            )
+
+            st.subheader("Conclusion")
+
+            st.markdown(
+                f"""
+                <div class="result-card result-{conclusion_level}">
+                    <p class="verdict">{conclusion_title}</p>
+                    <p class="detail">{conclusion_summary}</p>
+                    <code class="scanned-url">{html.escape(url.strip())}</code>
+                </div>
+                """,
+                unsafe_allow_html=True
+            )
+
+            st.markdown("**Why this result**")
+
+            for reason in conclusion_reasons:
+                st.markdown(f"- {reason}")
+
+            st.markdown("**What you should do**")
+
+            for tip in conclusion_advice:
+                st.markdown(f"- {tip}")
 
             st.divider()
 
@@ -406,6 +507,7 @@ if scan_button:
             # ======================================
 
             st.divider()
+
             st.subheader("URL Risk Assessment")
 
             st.metric(
@@ -418,14 +520,19 @@ if scan_button:
             )
 
             if risk_level == "LOW RISK":
+
                 st.success(
                     "🟢 LOW RISK - The model estimates a relatively low phishing risk."
                 )
+
             elif risk_level == "MEDIUM RISK":
+
                 st.warning(
                     "🟡 MEDIUM RISK - Exercise caution. Further investigation is recommended."
                 )
+
             else:
+
                 st.error(
                     "🔴 HIGH RISK - The model estimates a high phishing risk. "
                     "Avoid entering sensitive information."
@@ -535,65 +642,6 @@ if scan_button:
             st.error(
                 f"Unable to scan this URL: {error}"
             )
-
-
-# ==========================================
-# MODEL INFORMATION
-# ==========================================
-
-st.divider()
-
-st.subheader("Model Information")
-
-col1, col2 = st.columns(2)
-
-with col1:
-
-    st.metric(
-        "Input Features",
-        "30"
-    )
-
-    st.write("**Algorithm:** Random Forest")
-
-    st.write("**Estimators:** 100")
-
-with col2:
-
-    st.metric(
-        "Classification Models",
-        "2"
-    )
-
-    st.write("**Algorithm:** Support Vector Machine")
-
-    st.write("**Kernel:** RBF")
-
-st.write(
-    "Both models use the same 30-feature training dataset "
-    "and saved missing-value replacement values."
-)
-
-
-# ==========================================
-# ABOUT THE PROJECT
-# ==========================================
-
-st.divider()
-
-st.subheader("About the Project")
-
-st.write(
-    "The Phishing Website Detection System is a "
-    "machine learning application designed to identify "
-    "potential phishing websites using website and URL "
-    "characteristics."
-)
-
-st.write(
-    "It uses two classification algorithms: "
-    "Random Forest and Support Vector Machine (SVM)."
-)
 
 
 # ==========================================
