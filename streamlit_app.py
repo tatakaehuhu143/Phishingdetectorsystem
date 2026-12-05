@@ -1,702 +1,351 @@
-# ==========================================
-# PHISHING WEBSITE DETECTION SYSTEM
-# STREAMLIT APPLICATION - 30 FEATURES
-# RANDOM FOREST AND SVM
-# ==========================================
-
-import html
-from pathlib import Path
-
 import streamlit as st
 import pandas as pd
 import joblib
+import base64
+from pathlib import Path
 
-from feature_extraction_30 import (
-    extract_features_30,
-    FEATURE_NAMES
-)
+from feature_extraction_30 import extract_features_30, FEATURE_NAMES
 
-
-# ==========================================
-# PAGE CONFIGURATION
-# ==========================================
 
 st.set_page_config(
-    page_title="Phishing Website Checker",
-    page_icon="🛡️",
-    layout="centered"
+    page_title="CatchAPhish - A Phishing Website Checker",
+    page_icon="phishinglogo.png",
+    layout="wide"
 )
 
 
-# ==========================================
-# CUSTOM CSS (loaded from design.css)
-# ==========================================
+def get_base64_image(image_path: str):
+    path = Path(image_path)
+    if not path.exists():
+        return None
+    return base64.b64encode(path.read_bytes()).decode("utf-8")
 
-css_path = Path(__file__).parent / "design.css"
 
-st.markdown(
-    f"<style>{css_path.read_text(encoding='utf-8')}</style>",
-    unsafe_allow_html=True
+logo_b64 = get_base64_image("phishinglogo.png")
+logo_html = (
+    f'<img src="data:image/png;base64,{logo_b64}" alt="CatchAPhish Logo" class="header-logo" />'
+    if logo_b64
+    else ""
 )
 
 
-# ==========================================
-# LOAD MODEL BUNDLES
-# ==========================================
+st.markdown("""
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap');
+
+html, body, [class*="css"] {
+    font-family: 'Inter', sans-serif;
+}
+
+.stApp {
+    background-color: #f7f9fc;
+}
+
+.block-container {
+    max-width: 1200px;
+    padding-top: 2rem;
+    padding-bottom: 2rem;
+}
+
+.header-box {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    margin-bottom: 10px;
+}
+
+.header-logo {
+    width: 110px;
+    height: auto;
+    margin-bottom: 10px;
+}
+
+.main-title {
+    font-family: 'Plus Jakarta Sans', sans-serif;
+    color: #17365d;
+    font-size: 32px;
+    font-weight: 800;
+    text-align: center;
+    margin-bottom: 4px;
+    line-height: 1.2;
+}
+
+.sub-heading {
+    font-family: 'Plus Jakarta Sans', sans-serif;
+    color: #17365d;
+    font-size: 20px;
+    font-weight: 700;
+    text-align: center;
+    margin-bottom: 8px;
+}
+
+.subtitle {
+    color: #64748b;
+    text-align: center;
+    font-size: 15px;
+    margin-bottom: 6px;
+}
+
+h1, h2, h3 {
+    font-family: 'Plus Jakarta Sans', sans-serif;
+    color: #17365d;
+}
+
+.stButton > button {
+    background-color: #2457a6;
+    color: white;
+    border: none;
+    border-radius: 8px;
+    padding: 10px;
+    font-weight: 600;
+}
+
+.stButton > button:hover {
+    background-color: #173f7a;
+    color: white;
+}
+
+.stTextInput input {
+    border-radius: 8px;
+    border: 1px solid #cbd5e1;
+}
+
+.footer {
+    text-align: center;
+    color: #94a3b8;
+    font-size: 12px;
+    padding-top: 25px;
+}
+</style>
+""", unsafe_allow_html=True)
+
 
 @st.cache_resource
 def load_models():
+    rf_bundle = joblib.load("random_forest_30_model.pkl")
+    dt_bundle = joblib.load("decision_tree_30_model.pkl")
 
-    rf_bundle = joblib.load(
-        "random_forest_30_model.pkl"
-    )
+    required_keys = ["model", "feature_names", "fill_values", "unavailable_features"]
 
-    svm_bundle = joblib.load(
-        "svm_30_model.pkl"
-    )
-
-    # Verify bundle structure
-    required_keys = [
-        "model",
-        "feature_names",
-        "fill_values",
-        "unavailable_features"
-    ]
-
-    for bundle in [rf_bundle, svm_bundle]:
-
+    for bundle in [rf_bundle, dt_bundle]:
         for key in required_keys:
-
             if key not in bundle:
-                raise ValueError(
-                    f"Missing model bundle key: {key}"
-                )
+                raise ValueError(f"Missing model bundle key: {key}")
 
-    # Verify both models use the same features
-    if rf_bundle["feature_names"] != svm_bundle["feature_names"]:
-        raise ValueError(
-            "Random Forest and SVM feature orders do not match."
-        )
+    if rf_bundle["feature_names"] != dt_bundle["feature_names"]:
+        raise ValueError("Random Forest and Decision Tree feature orders do not match.")
 
-    if rf_bundle["fill_values"] != svm_bundle["fill_values"]:
-        raise ValueError(
-            "Random Forest and SVM replacement values do not match."
-        )
-
-    # Verify compatibility with extractor
     if set(rf_bundle["feature_names"]) != set(FEATURE_NAMES):
-        raise ValueError(
-            "The extractor features do not match the trained model."
-        )
+        raise ValueError("The extractor features do not match the trained model.")
 
-    return rf_bundle, svm_bundle
+    return rf_bundle, dt_bundle
 
 
 try:
-
-    rf_bundle, svm_bundle = load_models()
-
+    rf_bundle, dt_bundle = load_models()
 except Exception as error:
-
     st.error(f"Unable to load models: {error}")
     st.stop()
 
 
-# ==========================================
-# CONCLUSION BUILDER
-# ==========================================
-
-def build_conclusion(
-    rf_prediction,
-    svm_prediction,
-    risk_score,
-    risk_level,
-    unavailable_count
-):
-    """
-    Combine both model predictions, the risk score and the
-    feature reliability into one plain-language conclusion.
-    Returns: level, title, summary, reasons, advice
-    """
-
-    rf_phishing = rf_prediction == -1
-    svm_phishing = svm_prediction == -1
-    low_reliability = unavailable_count >= 10
-
-    # ---- Reasons shown to the user ----
-    reasons = [
-        "Random Forest classified the website as "
-        + ("potentially phishing." if rf_phishing else "likely legitimate."),
-
-        "SVM classified the website as "
-        + ("potentially phishing." if svm_phishing else "likely legitimate."),
-
-        f"The Random Forest phishing risk score is {risk_score:.1f}%, "
-        f"which is in the {risk_level.lower()} range."
-    ]
-
-    if low_reliability:
-        reasons.append(
-            f"{unavailable_count} of 30 features could not be extracted "
-            "(the website may be offline, unreachable or blocking "
-            "automated requests), so this result is less reliable."
-        )
-
-    # ---- Final verdict ----
-    if rf_phishing and svm_phishing:
-
-        level = "danger"
-        title = "Likely phishing website"
-        summary = (
-            "Both models flagged this website as having characteristics "
-            "commonly found in phishing websites."
-        )
-        advice = [
-            "Do not enter passwords, card numbers or personal information.",
-            "Do not download files or click links on the page.",
-            "If you received this link by email or message, "
-            "report it and delete the message."
-        ]
-
-    elif (
-        not rf_phishing
-        and not svm_phishing
-        and risk_score < 30
-        and not low_reliability
-    ):
-
-        level = "safe"
-        title = "Likely legitimate website"
-        summary = (
-            "Both models classified this website as legitimate and the "
-            "estimated phishing risk is low."
-        )
-        advice = [
-            "No strong phishing indicators were found, but this is "
-            "not a guarantee of safety.",
-            "Still check that the address is spelled correctly "
-            "before signing in.",
-            "Type the address yourself or use a bookmark for banking "
-            "and other sensitive sites."
-        ]
-
-    else:
-
-        level = "warn"
-        title = "Suspicious or inconclusive"
-
-        if rf_phishing != svm_phishing:
-            summary = (
-                "The two models disagree, so the system cannot give "
-                "a confident answer."
-            )
-        elif low_reliability:
-            summary = (
-                "The models lean legitimate, but too much website "
-                "information was unavailable to be confident."
-            )
-        else:
-            summary = (
-                "The models did not flag this website, but the phishing "
-                "risk score is not low enough to treat it as safe."
-            )
-
-        advice = [
-            "Treat this website with caution until you can verify it.",
-            "Check the domain spelling and look for unusual "
-            "characters or extra words.",
-            "Avoid entering sensitive information unless you are sure "
-            "the website is genuine."
-        ]
-
-    return level, title, summary, reasons, advice
-
-
-# ==========================================
-# HEADER
-# ==========================================
-
 st.markdown(
-    '<div class="main-title">'
-    '🛡️ Phishing Website Checker'
-    '</div>',
-    unsafe_allow_html=True
-)
-
-st.markdown(
-    '<div class="subtitle">'
-    'Machine Learning-Based Website Detection System'
-    '</div>',
+    f"""
+    <div class="header-box">
+        {logo_html}
+        <div class="main-title">CatchAPhish</div>
+        <div class="sub-heading">A Phishing Website Checker</div>
+        <div class="subtitle">This Website exposes Hidden Threats on URLs Before You Click.</div>
+        <div class="subtitle">Real-Time Phishing Detection &amp; Dual-Model Risk Scoring.</div>
+    </div>
+    """,
     unsafe_allow_html=True
 )
 
 st.divider()
 
-
-# ==========================================
-# WEBSITE SCANNER
-# ==========================================
-
-st.subheader("Website Scanner")
-
-st.write(
-    "Enter a website URL below to determine "
-    "whether it has characteristics commonly "
-    "associated with phishing websites."
-)
-
-with st.form("scan_form"):
-
-    url = st.text_input(
-        "Website URL",
-        placeholder="https://example.com"
-    )
-
-    scan_button = st.form_submit_button(
-        "🔍 Scan Website",
-        use_container_width=True
-    )
+left_col, right_col = st.columns([1, 1.4], gap="large")
 
 
-# ==========================================
-# SCAN PROCESS
-# ==========================================
+with left_col:
+    st.subheader("Website Scanner")
+    st.write("Paste a URL below to check if a link is safe or a phishing scam")
 
-if scan_button:
+    with st.form("scan_form"):
+        url = st.text_input("Website URL", placeholder="https://example.com")
+        scan_button = st.form_submit_button("Scan Website", use_container_width=True)
 
-    if not url.strip():
 
-        st.warning("Please enter a website URL.")
+with right_col:
+    st.subheader("Scan Results")
 
+    if not scan_button:
+        st.info("Enter a URL on the left and click **Scan Website** to view the results here.")
     else:
+        if not url.strip():
+            st.warning("Please enter a website URL.")
+        else:
+            try:
+                with st.spinner("Extracting website features and analyzing..."):
+                    features = extract_features_30(url.strip())
 
-        try:
+                    feature_names = rf_bundle["feature_names"]
+                    missing_names = set(feature_names) - set(features.keys())
+                    extra_names = set(features.keys()) - set(feature_names)
 
-            with st.spinner(
-                "Extracting website features and analyzing..."
-            ):
+                    if missing_names or extra_names:
+                        raise ValueError(
+                            f"Feature mismatch. Missing: {missing_names}. Extra: {extra_names}."
+                        )
 
-                # ==================================
-                # STEP 1: EXTRACT 30 FEATURES
-                # ==================================
-
-                features = extract_features_30(
-                    url.strip()
-                )
-
-                # ==================================
-                # STEP 2: CHECK FEATURE COMPATIBILITY
-                # ==================================
-
-                feature_names = rf_bundle["feature_names"]
-
-                missing_names = (
-                    set(feature_names) - set(features.keys())
-                )
-
-                extra_names = (
-                    set(features.keys()) - set(feature_names)
-                )
-
-                if missing_names or extra_names:
-
-                    raise ValueError(
-                        f"Feature mismatch. "
-                        f"Missing: {missing_names}. "
-                        f"Extra: {extra_names}."
+                    input_data = pd.DataFrame(
+                        [[features[name] for name in feature_names]],
+                        columns=feature_names
                     )
+                    fill_values = pd.Series(rf_bundle["fill_values"])
+                    input_data = input_data.fillna(fill_values).astype(float)
 
-                # ==================================
-                # STEP 3: PREPARE MODEL INPUT
-                # ==================================
+                    rf_prediction = rf_bundle["model"].predict(input_data)[0]
 
-                input_data = pd.DataFrame(
-                    [[features[name] for name in feature_names]],
-                    columns=feature_names
-                )
+                    rf_model = rf_bundle["model"]
+                    probabilities = rf_model.predict_proba(input_data)[0]
+                    classes = list(rf_model.classes_)
 
-                fill_values = pd.Series(
-                    rf_bundle["fill_values"]
-                )
+                    if -1 not in classes:
+                        raise ValueError("Phishing class (-1) not found in Random Forest model.")
 
-                input_data = input_data.fillna(
-                    fill_values
-                )
+                    phishing_index = classes.index(-1)
+                    risk_score = float(probabilities[phishing_index] * 100)
 
-                input_data = input_data.astype(float)
-
-                # ==================================
-                # STEP 4: RANDOM FOREST PREDICTION
-                # ==================================
-
-                rf_prediction = rf_bundle["model"].predict(
-                    input_data
-                )[0]
-
-                # ==================================
-                # STEP 4.1: CALCULATE URL RISK SCORE
-                # ==================================
-
-                rf_model = rf_bundle["model"]
-
-                probabilities = rf_model.predict_proba(input_data)[0]
-
-                classes = list(rf_model.classes_)
-
-                if -1 not in classes:
-                    raise ValueError(
-                        "Phishing class (-1) not found in Random Forest model."
-                    )
-
-                phishing_index = classes.index(-1)
-
-                risk_score = float(
-                    probabilities[phishing_index] * 100
-                )
-
-                if risk_score < 30:
-                    risk_level = "LOW RISK"
-
-                elif risk_score < 70:
-                    risk_level = "MEDIUM RISK"
-
-                else:
-                    risk_level = "HIGH RISK"
-
-                # ==================================
-                # STEP 5: SVM PREDICTION
-                # ==================================
-
-                svm_prediction = svm_bundle["model"].predict(
-                    input_data
-                )[0]
-
-                # ==================================
-                # STEP 6: COUNT FEATURE AVAILABILITY
-                # ==================================
-
-                available_count = sum(
-                    value is not None
-                    for value in features.values()
-                )
-
-                unavailable_count = (
-                    len(features) - available_count
-                )
-
-            # ======================================
-            # DISPLAY SCAN RESULTS
-            # ======================================
-
-            st.divider()
-
-            # ======================================
-            # FINAL CONCLUSION
-            # ======================================
-
-            (
-                conclusion_level,
-                conclusion_title,
-                conclusion_summary,
-                conclusion_reasons,
-                conclusion_advice
-            ) = build_conclusion(
-                rf_prediction,
-                svm_prediction,
-                risk_score,
-                risk_level,
-                unavailable_count
-            )
-
-            st.subheader("Conclusion")
-
-            st.markdown(
-                f"""
-                <div class="result-card result-{conclusion_level}">
-                    <p class="verdict">{conclusion_title}</p>
-                    <p class="detail">{conclusion_summary}</p>
-                    <code class="scanned-url">{html.escape(url.strip())}</code>
-                </div>
-                """,
-                unsafe_allow_html=True
-            )
-
-            st.markdown("**Why this result**")
-
-            for reason in conclusion_reasons:
-                st.markdown(f"- {reason}")
-
-            st.markdown("**What you should do**")
-
-            for tip in conclusion_advice:
-                st.markdown(f"- {tip}")
-
-            st.divider()
-
-            st.subheader("Scan Results")
-
-            st.caption(
-                f"Scanned URL: {url.strip()}"
-            )
-
-            col1, col2 = st.columns(2)
-
-            with col1:
-
-                st.markdown("### Random Forest")
-
-                if rf_prediction == -1:
-
-                    st.error(
-                        "⚠️ Potential Phishing"
-                    )
-
-                else:
-
-                    st.success(
-                        "✅ Likely Legitimate"
-                    )
-
-            with col2:
-
-                st.markdown("### SVM")
-
-                if svm_prediction == -1:
-
-                    st.error(
-                        "⚠️ Potential Phishing"
-                    )
-
-                else:
-
-                    st.success(
-                        "✅ Likely Legitimate"
-                    )
-
-            # ======================================
-            # MODEL AGREEMENT
-            # ======================================
-
-            st.subheader("Model Agreement")
-
-            if rf_prediction == svm_prediction:
-
-                if rf_prediction == -1:
-
-                    st.error(
-                        "Both models identified the "
-                        "website as potentially phishing."
-                    )
-
-                else:
-
-                    st.success(
-                        "Both models classified the "
-                        "website as likely legitimate."
-                    )
-
-            else:
-
-                st.warning(
-                    "The models produced different predictions. "
-                    "The result requires further investigation."
-                )
-
-            # ======================================
-            # URL RISK ASSESSMENT
-            # ======================================
-
-            st.divider()
-
-            st.subheader("URL Risk Assessment")
-
-            st.metric(
-                label="Phishing Risk Score",
-                value=f"{risk_score:.2f}%"
-            )
-
-            st.progress(
-                min(max(risk_score / 100, 0.0), 1.0)
-            )
-
-            if risk_level == "LOW RISK":
-
-                st.success(
-                    "🟢 LOW RISK - The model estimates a relatively low phishing risk."
-                )
-
-            elif risk_level == "MEDIUM RISK":
-
-                st.warning(
-                    "🟡 MEDIUM RISK - Exercise caution. Further investigation is recommended."
-                )
-
-            else:
-
-                st.error(
-                    "🔴 HIGH RISK - The model estimates a high phishing risk. "
-                    "Avoid entering sensitive information."
-                )
-
-            st.caption(
-                "This score is the Random Forest model's estimated probability "
-                "for the phishing class (-1). It is not a calibrated guarantee "
-                "of the website's actual safety or maliciousness."
-            )
-
-            # ======================================
-            # FEATURE AVAILABILITY
-            # ======================================
-
-            st.divider()
-
-            st.subheader("Feature Extraction Summary")
-
-            col1, col2, col3 = st.columns(3)
-
-            col1.metric(
-                "Total Features",
-                "30"
-            )
-
-            col2.metric(
-                "Available",
-                available_count
-            )
-
-            col3.metric(
-                "Unavailable",
-                unavailable_count
-            )
-
-            # ======================================
-            # FEATURE DETAILS
-            # ======================================
-
-            with st.expander(
-                "View All 30 Extracted Features",
-                expanded=True
-            ):
-
-                feature_rows = []
-
-                for number, name in enumerate(
-                    feature_names,
-                    start=1
-                ):
-
-                    original_value = features[name]
-
-                    model_value = input_data.iloc[0][name]
-
-                    if original_value is None:
-
-                        status = "Unavailable - Imputed"
-
-                        displayed_value = "Unavailable"
-
+                    if risk_score < 30:
+                        risk_level = "LOW RISK"
+                    elif risk_score < 50:
+                        risk_level = "MEDIUM RISK"
                     else:
+                        risk_level = "HIGH RISK"
 
-                        status = "Available"
+                    dt_prediction = dt_bundle["model"].predict(input_data)[0]
 
-                        displayed_value = original_value
+                st.caption(f"Scanned URL: {url.strip()}")
 
-                    feature_rows.append({
-                        "No.": number,
-                        "Feature": name,
-                        "Extracted Value": displayed_value,
-                        "Model Input": model_value,
-                        "Status": status
-                    })
+                rf_is_phishing = rf_prediction == -1
+                dt_is_phishing = dt_prediction == -1
 
-                feature_table = pd.DataFrame(
-                    feature_rows
+                rf_is_suspicious = (not rf_is_phishing) and (risk_score >= 30)
+                dt_is_suspicious = (not dt_is_phishing) and (risk_score >= 30)
+
+                rf_is_legitimate = (not rf_is_phishing) and (not rf_is_suspicious)
+                dt_is_legitimate = (not dt_is_phishing) and (not dt_is_suspicious)
+
+                col1, col2 = st.columns(2)
+
+                with col1:
+                    st.markdown("### Random Forest")
+                    if rf_is_phishing:
+                        st.error(" Potential Phishing")
+                    elif rf_is_suspicious:
+                        st.warning("Suspicious - Precaution is advised!")
+                    else:
+                        st.success("Likely Legitimate")
+
+                with col2:
+                    st.markdown("### Decision Tree")
+                    if dt_is_phishing:
+                        st.error(" Potential Phishing")
+                    elif dt_is_suspicious:
+                        st.warning("Suspicious - Precaution is advised!")
+                    else:
+                        st.success("Likely Legitimate")
+
+                st.subheader("Model Agreement")
+
+                if rf_is_phishing and dt_is_phishing:
+                    st.error("Both models identified the website as POTENTIALLY PHISHING.")
+                elif rf_is_suspicious and dt_is_suspicious:
+                    st.warning("Both models flagged the website as SUSPICIOUS. Precaution is advised!")
+                elif rf_is_legitimate and dt_is_legitimate:
+                    st.success("Both models classified the website as LIKELY LEGITIMATE.")
+                else:
+                    st.warning("The models produced different assessments. The result requires further investigation.")
+
+                st.divider()
+                st.subheader("URL Risk Assessment")
+
+                st.metric(label="Phishing Risk Score", value=f"{risk_score:.2f}%")
+                st.progress(min(max(risk_score / 100, 0.0), 1.0))
+
+                if risk_level == "LOW RISK":
+                    st.success(" LOW RISK - The model estimates a relatively low phishing risk.")
+                elif risk_level == "MEDIUM RISK":
+                    st.warning(" MEDIUM RISK - Take Precaution using when this website. Further investigation is recommended.")
+                else:
+                    st.error(" HIGH RISK - The model estimates a high phishing risk. Avoid entering sensitive information.")
+
+                st.caption(
+                    "This score is the Random Forest model's estimated probability "
+                    "for the phishing class (-1). It is not a calibrated guarantee "
+                    "of the website's actual safety or maliciousness."
                 )
 
-                st.dataframe(
-                    feature_table,
-                    use_container_width=True,
-                    hide_index=True
+                st.divider()
+
+                st.info(
+                    "Unavailable features are replaced using "
+                    "the values learned from the training dataset. "
+                    "The model receives all 30 features, but "
+                    "unavailable features do not provide "
+                    "new information about the scanned website."
                 )
 
-            # ======================================
-            # IMPORTANT INFORMATION
-            # ======================================
+                st.warning(
+                    "This system is an experimental machine learning "
+                    "classifier. A legitimate prediction does not "
+                    "guarantee that a website is safe."
+                )
 
-            st.info(
-                "Unavailable features are replaced using "
-                "the values learned from the training dataset. "
-                "The model receives all 30 features, but "
-                "unavailable features do not provide "
-                "new information about the scanned website."
-            )
-
-            st.warning(
-                "This system is an experimental machine learning "
-                "classifier. A legitimate prediction does not "
-                "guarantee that a website is safe."
-            )
-
-        except Exception as error:
-
-            st.error(
-                f"Unable to scan this URL: {error}"
-            )
+            except Exception as error:
+                st.error(f"Unable to scan this URL: {error}")
 
 
-# ==========================================
-# HOW THE SYSTEM WORKS
-# ==========================================
+st.divider()
 
-with st.expander("How Does the System Work?"):
-
-    st.write("**1. URL Input**")
-
+with st.expander("ℹ What is Phishing and Why is it Dangerous?", expanded=False):
+    st.markdown("### What is Phishing?")
     st.write(
-        "The user enters a website URL into the application."
+        "**Phishing** is a type of cyberattack where attackers create fake websites, messages, or emails "
+        "that imitate trusted organizations to trick users into giving up sensitive data."
     )
 
-    st.write("**2. Feature Extraction**")
+    st.markdown("### Possible Threats & Risks")
+    col_a, col_b = st.columns(2)
 
-    st.write(
-        "The system extracts 30 website characteristics "
-        "using URL analysis, HTML inspection, SSL checks, "
-        "WHOIS information, and DNS queries."
+    with col_a:
+        st.markdown("**1. Identity Theft & Credential Harvesting**")
+        st.write("Attackers steal usernames, passwords, and personal details to take over accounts or impersonate you.")
+
+        st.markdown("**2. Financial Fraud & Loss**")
+        st.write("Fake login and payment pages can expose bank accounts, credit cards, and e-wallet credentials.")
+
+    with col_b:
+        st.markdown("**3. Malware & Ransomware Deployment**")
+        st.write("Malicious links or downloads can infect devices with spyware, trojans, or file-locking ransomware.")
+
+        st.markdown("**4. Data & Privacy Breach**")
+        st.write("Compromised accounts can lead to unauthorized access to private files, messages, and contacts.")
+
+    st.info(
+        "**Tip:** Double-check unfamiliar links, avoid entering sensitive info on suspicious pages, "
+        "and turn on Two-Factor Authentication (2FA) whenever possible."
     )
 
-    st.write("**3. Feature Preprocessing**")
-
-    st.write(
-        "Unavailable features are replaced using the "
-        "training-set values saved with the models."
-    )
-
-    st.write("**4. Machine Learning Prediction**")
-
-    st.write(
-        "The extracted features are analyzed by "
-        "Random Forest and SVM."
-    )
-
-    st.write("**5. Scan Results**")
-
-    st.write(
-        "The application displays both predictions, "
-        "the Random Forest phishing risk score, model agreement, "
-        "and all 30 extracted features."
-    )
-
-
-# ==========================================
-# FOOTER
-# ==========================================
 
 st.divider()
 
 st.markdown(
     '<div class="footer">'
     'Phishing Website Detection System<br>'
-    'Random Forest and SVM | 30-Feature Classification'
+    'Random Forest and Decision Tree - Used Classification Algorithm'
     '</div>',
     unsafe_allow_html=True
 )
