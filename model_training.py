@@ -1,7 +1,7 @@
 
 # ==========================================
 # 30-FEATURE PHISHING WEBSITE DETECTION
-# RANDOM FOREST AND SVM
+# RANDOM FOREST AND DECISION TREE
 # ==========================================
 
 import pandas as pd
@@ -9,10 +9,7 @@ import joblib
 
 from sklearn.model_selection import train_test_split
 from sklearn.ensemble import RandomForestClassifier
-from sklearn.svm import SVC
-from sklearn.pipeline import Pipeline
-from sklearn.preprocessing import StandardScaler
-from sklearn.impute import SimpleImputer
+from sklearn.tree import DecisionTreeClassifier
 
 from sklearn.metrics import (
     accuracy_score,
@@ -64,8 +61,7 @@ for feature in unavailable_features:
     if feature not in X.columns:
         raise ValueError(f"Missing dataset column: {feature}")
 
-# Split first to avoid learning imputation
-# values from the test set.
+# Split dataset first to avoid data leakage.
 X_train, X_test, y_train, y_test = train_test_split(
     X,
     y,
@@ -77,16 +73,14 @@ X_train, X_test, y_train, y_test = train_test_split(
 # Learn replacement values from training data only.
 fill_values = X_train.mode().iloc[0]
 
-# In the actual application, these five features
-# are unavailable. Simulate that condition in
-# both training and testing.
+# Simulate unavailable features.
 X_train = X_train.copy()
 X_test = X_test.copy()
 
 X_train[unavailable_features] = float("nan")
 X_test[unavailable_features] = float("nan")
 
-# Use training-set modes to fill missing values.
+# Replace missing values using training-set modes.
 X_train = X_train.fillna(fill_values)
 X_test = X_test.fillna(fill_values)
 
@@ -115,25 +109,21 @@ rf_predictions = rf_model.predict(X_test)
 print("Random Forest completed!")
 
 # ==========================================
-# STEP 4: SUPPORT VECTOR MACHINE
+# STEP 4: DECISION TREE
 # ==========================================
 
-print("\n[4] TRAINING SVM")
+print("\n[4] TRAINING DECISION TREE")
 
-svm_model = Pipeline([
-    ("scaler", StandardScaler()),
-    ("classifier", SVC(
-        kernel="rbf",
-        C=1.0,
-        class_weight="balanced"
-    ))
-])
+dt_model = DecisionTreeClassifier(
+    random_state=42,
+    class_weight="balanced"
+)
 
-svm_model.fit(X_train, y_train)
+dt_model.fit(X_train, y_train)
 
-svm_predictions = svm_model.predict(X_test)
+dt_predictions = dt_model.predict(X_test)
 
-print("SVM completed!")
+print("Decision Tree completed!")
 
 # ==========================================
 # STEP 5: EVALUATION
@@ -187,6 +177,7 @@ def evaluate_model(name, actual, predicted):
     ))
 
     print("Confusion Matrix:")
+
     print(confusion_matrix(
         actual,
         predicted,
@@ -209,10 +200,10 @@ rf_results = evaluate_model(
     rf_predictions
 )
 
-svm_results = evaluate_model(
-    "Support Vector Machine",
+dt_results = evaluate_model(
+    "Decision Tree",
     y_test,
-    svm_predictions
+    dt_predictions
 )
 
 # ==========================================
@@ -224,8 +215,8 @@ print("       MODEL COMPARISON")
 print("===================================")
 
 comparison = pd.DataFrame(
-    [rf_results, svm_results],
-    index=["Random Forest", "SVM"]
+    [rf_results, dt_results],
+    index=["Random Forest", "Decision Tree"]
 )
 
 print(comparison.round(4))
@@ -243,8 +234,8 @@ rf_bundle = {
     "unavailable_features": unavailable_features
 }
 
-svm_bundle = {
-    "model": svm_model,
+dt_bundle = {
+    "model": dt_model,
     "feature_names": feature_names,
     "fill_values": fill_values.to_dict(),
     "unavailable_features": unavailable_features
@@ -256,12 +247,12 @@ joblib.dump(
 )
 
 joblib.dump(
-    svm_bundle,
-    "svm_30_model.pkl"
+    dt_bundle,
+    "decision_tree_30_model.pkl"
 )
 
 print("Random Forest 30-feature model saved!")
-print("SVM 30-feature model saved!")
+print("Decision Tree 30-feature model saved!")
 
 print("\n===================================")
 print("       TRAINING COMPLETED")
